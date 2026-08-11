@@ -28,8 +28,10 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE."
 }
 
-$compiler = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
-if (-not $compiler) {
+$compilerCommand = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+$compilerPath = if ($compilerCommand) { $compilerCommand.Source } else { $null }
+
+if (-not $compilerPath) {
     $compilerCandidates = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
         (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
@@ -37,17 +39,14 @@ if (-not $compiler) {
     )
 
     $compilerPath = $compilerCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($compilerPath) {
-        $compiler = Get-Item $compilerPath
-    }
 }
 
-if (-not $compiler) {
+if (-not $compilerPath) {
     throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php and run this script again.'
 }
 
 Write-Host 'Compiling the installer...'
-& $compiler.FullName "/DMyAppVersion=$Version" $installerScript
+& $compilerPath "/DMyAppVersion=$Version" $installerScript
 
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup failed with exit code $LASTEXITCODE."
