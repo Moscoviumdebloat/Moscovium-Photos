@@ -1,0 +1,22 @@
+# Visual Studio user and cache files
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# .NET build output
+[Bb]in/
+[Oo]bj/
+
+# Locally generated publish and installer artifacts
+artifacts/
+
+# Test and coverage output
+[Tt]est[Rr]esult*/
+*.coverage
+*.coveragexml
+
+# OS metadata
+.DS_Store
+Thumbs.db
