@@ -1,5 +1,7 @@
 #define MyAppName "Moscovium Photos"
+#ifndef MyAppVersion
 #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "Moscovium"
 #define MyAppExeName "MoscoviumPhotos.exe"
 #define MyAppProgId "MoscoviumPhotos.Image"

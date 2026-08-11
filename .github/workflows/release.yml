@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag in vMAJOR.MINOR.PATCH format
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Resolve release version
+        id: release
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $tag = $env:INPUT_TAG
+          } else {
+            $tag = $env:REF_NAME
+          }
+
+          $match = [regex]::Match($tag, '^v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$')
+          if (-not $match.Success) {
+            throw "Release tag '$tag' must use vMAJOR.MINOR.PATCH format."
+          }
+
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$($match.Groups['version'].Value)" >> $env:GITHUB_OUTPUT
+
+      - name: Install verified Inno Setup compiler
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest `
+            -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' `
+            -OutFile $installer
+
+          $signature = Get-AuthenticodeSignature -FilePath $installer
+          if ($signature.Status -ne 'Valid' -or
+              $signature.SignerCertificate.Subject -notlike '*Pyrsys B.V.*') {
+            throw "Inno Setup signature verification failed: $($signature.Status)"
+          }
+
+          Start-Process `
+            -FilePath $installer `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' `
+            -Wait
+
+      - name: Build installer
+        shell: pwsh
+        run: .\build-installer.ps1 -Version '${{ steps.release.outputs.version }}'
+
+      - name: Create checksum
+        shell: pwsh
+        run: |
+          $installer = Get-Item 'artifacts\installer\MoscoviumPhotos-Setup-${{ steps.release.outputs.version }}.exe'
+          $hash = Get-FileHash -Path $installer.FullName -Algorithm SHA256
+          "$($hash.Hash)  $($installer.Name)" |
+            Set-Content -Path 'artifacts\installer\SHA256SUMS.txt' -Encoding ascii
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: MoscoviumPhotos-${{ steps.release.outputs.version }}
+          path: |
+            artifacts/installer/MoscoviumPhotos-Setup-${{ steps.release.outputs.version }}.exe
+            artifacts/installer/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ steps.release.outputs.tag }}'
+          $repository = '${{ github.repository }}'
+          $installer = 'artifacts\installer\MoscoviumPhotos-Setup-${{ steps.release.outputs.version }}.exe'
+          $checksum = 'artifacts\installer\SHA256SUMS.txt'
+
+          gh release view $tag --repo $repository *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $installer $checksum --clobber --repo $repository
+          } else {
+            gh release create $tag $installer $checksum `
+              --repo $repository `
+              --target '${{ github.sha }}' `
+              --title "Moscovium Photos $tag" `
+              --generate-notes
+          }

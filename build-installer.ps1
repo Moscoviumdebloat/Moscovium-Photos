@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'Release')]
-    [string] $Configuration = 'Release'
+    [string] $Configuration = 'Release',
+
+    [ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$')]
+    [string] $Version = '1.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,12 +12,13 @@ $projectRoot = $PSScriptRoot
 $publishDirectory = Join-Path $projectRoot 'artifacts\publish\win-x64'
 $installerScript = Join-Path $projectRoot 'setup\MoscoviumPhotos.iss'
 
-Write-Host "Publishing Moscovium Photos ($Configuration, win-x64)..."
+Write-Host "Publishing Moscovium Photos $Version ($Configuration, win-x64)..."
 & dotnet publish (Join-Path $projectRoot 'MoscoviumPhotos.csproj') `
     --configuration $Configuration `
     --runtime win-x64 `
     --self-contained true `
     --output $publishDirectory `
+    -p:Version=$Version `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:DebugType=None `
@@ -43,7 +47,7 @@ if (-not $compiler) {
 }
 
 Write-Host 'Compiling the installer...'
-& $compiler.FullName $installerScript
+& $compiler.FullName "/DMyAppVersion=$Version" $installerScript
 
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup failed with exit code $LASTEXITCODE."
